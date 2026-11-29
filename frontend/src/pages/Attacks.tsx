@@ -5,14 +5,6 @@ import { errorHandler } from '../utils/errorHandler';
 
 const API_BASE_URL = import.meta.env.VITE_AWVS_BASE_URL;
 
-const FOCUS_OPTIONS = [
-  { value: '', label: 'Autonomous Full Audit (Recommended)' },
-  { value: 'Authentication, login, and session handling', label: 'Authentication & Session' },
-  { value: 'Input validation, SQL injection, and XSS', label: 'Input Validation & Injection' },
-  { value: 'Access control and IDOR', label: 'Access Control / IDOR' },
-  { value: 'File upload validation and storage', label: 'File Upload Handling' },
-];
-
 const Attacks: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -21,7 +13,6 @@ const Attacks: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [focus, setFocus] = useState('');
   const [scanId, setScanId] = useState<number | null>(null);
   const [scanStatus, setScanStatus] = useState<string>('');
   const [steps, setSteps] = useState<any[]>([]);
@@ -98,7 +89,6 @@ const Attacks: React.FC = () => {
         {
           lab_id: Number(id),
           attack_type: 'ai_autonomous',
-          focus: focus || null,
         },
         { headers: authHeaders() }
       );
@@ -212,25 +202,10 @@ const Attacks: React.FC = () => {
         )}
 
         <div className="card" style={{ marginBottom: '1.5rem' }}>
-          <div className="card-body" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'flex-end', justifyContent: 'space-between' }}>
-            <div style={{ flex: '1 1 280px' }}>
-              <label className="info-label" htmlFor="ai-focus-select" style={{ display: 'block', marginBottom: '0.4rem' }}>
-                Analysis Scope
-              </label>
-              <select
-                id="ai-focus-select"
-                className="form-input"
-                value={focus}
-                onChange={(e) => setFocus(e.target.value)}
-                disabled={isRunning || starting}
-              >
-                {FOCUS_OPTIONS.map((opt) => (
-                  <option key={opt.label} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="card-body" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', justifyContent: 'space-between' }}>
+            <p className="info-text" style={{ margin: 0 }}>
+              {lab?.description || 'Run autonomous AI analysis against this lab target.'}
+            </p>
 
             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
               <button

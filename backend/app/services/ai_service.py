@@ -333,7 +333,7 @@ class AIManager:
             # NVIDIA NIM configuration
             {
                 "provider": AIProvider.NVIDIA_NIM,
-                "model_name": "nvidia/llama-3.1-nemotron-70b-instruct",
+                "model_name": "nvidia/nemotron-3-ultra-550b-a55b",
                 "api_key": os.getenv("NVIDIA_API_KEY"),
                 "api_url": os.getenv("NVIDIA_API_URL"),
                 "temperature": 0.7,
