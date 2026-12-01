@@ -103,6 +103,79 @@ const LabDetails: React.FC = () => {
         'File Upload': ['File Upload']
     }
 
+    const labGuides: Record<string, {
+        brand: string
+        difficulty: string
+        objective: string
+        tasks: string[]
+        tutor: string
+    }> = {
+        'Simple Login': {
+            brand: 'Northstar workspace',
+            difficulty: 'Beginner',
+            objective: 'Bypass the sign-in flow and learn how string-built SQL queries turn user input into database instructions.',
+            tasks: [
+                'Sign in with the demo account: admin / password123.',
+                'Try the guide’s authentication bypass and compare the result.',
+                'Use the directory search payloads to leak the password column.',
+                'Explain how a parameterized query stops the injection.'
+            ],
+            tutor: 'Open the lab, click “Lab guide”, and use the copy buttons beside each payload.'
+        },
+        'Blog': {
+            brand: 'The Signal',
+            difficulty: 'Beginner',
+            objective: 'Practice reflected and stored cross-site scripting in a realistic publishing app, then learn the output-encoding fix.',
+            tasks: [
+                'Search for a normal term and find where it is reflected.',
+                'Trigger reflected XSS with the harmless image payload.',
+                'Store a test payload in a post and in a comment.',
+                'Explain why |safe and unsanitized HTML are dangerous.'
+            ],
+            tutor: 'The lab guide includes copy-ready payloads and a reset button for the seeded posts.'
+        },
+        'Ecommerce': {
+            brand: 'Arc Supply Co.',
+            difficulty: 'Beginner',
+            objective: 'Exploit an insecure direct object reference across order history, checkout, and an unprotected operations console.',
+            tasks: [
+                'Place a normal demo order under the guest account.',
+                'Change user_id in the orders URL to read another shopper’s history.',
+                'Tamper with the hidden checkout account field.',
+                'Open /admin without signing in and explain the missing control.'
+            ],
+            tutor: 'Use browser developer tools for the checkout mission; the lab guide shows the exact field.'
+        },
+        'File Upload': {
+            brand: 'PixVault',
+            difficulty: 'Intermediate',
+            objective: 'Test weak file-upload validation and read a safe simulation of how a misconfigured host could turn an upload into code execution.',
+            tasks: [
+                'Upload a harmless file and open its public link.',
+                'Upload a double-extension PHP test file and read the risk report.',
+                'Try a script-bearing image and inspect the accepted file.',
+                'Open /admin and review the unprotected file listing.'
+            ],
+            tutor: 'Nothing executes in this lab. The report explains what would happen on an unsafe host.'
+        }
+    }
+
+    const guide = labGuides[lab.name] || {
+        brand: 'Guided target',
+        difficulty: 'Beginner',
+        objective: 'Explore this deliberately vulnerable target and use the in-app tutor to guide your testing.',
+        tasks: [
+            'Open the target site.',
+            'Click “Lab guide” and read the objective.',
+            'Complete the missions and reset the data when finished.'
+        ],
+        tutor: 'Each target includes an in-app lab guide with payloads and expected observations.'
+    }
+
+    const apiUrl = lab.external_url
+        ? `${lab.external_url.replace(/\/$/, '')}/api/lab`
+        : ''
+
     return (
         <div className="lab-details-page">
             <div className="lab-details-container">
@@ -167,23 +240,40 @@ const LabDetails: React.FC = () => {
                                     </div>
 
                                     <div className="lab-actions-bar">
-                                        <Link
-                                            to={`/lab/${lab.id}/attacks`}
-                                            className="btn btn-primary"
-                                        >
-                                            Run Attack
-                                        </Link>
-
                                         {lab.external_url && (
                                             <a
                                                 href={lab.external_url}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
-                                                className="btn btn-outline"
+                                                className="btn btn-primary"
                                             >
-                                                Explore Target Site ↗
+                                                Open lab ↗
                                             </a>
                                         )}
+
+                                        <Link
+                                            to={`/lab/${lab.id}/attacks`}
+                                            className="btn btn-outline"
+                                        >
+                                            Run AI scan
+                                        </Link>
+                                    </div>
+                                </div>
+
+                                <div className="mt-6">
+                                    <h3 className="section-heading">Guided practice</h3>
+                                    <div className="lab-guide-card">
+                                        <div className="lab-guide-head">
+                                            <span className="lab-guide-brand">{guide.brand}</span>
+                                            <span className="lab-guide-difficulty">{guide.difficulty}</span>
+                                        </div>
+                                        <p className="info-text">{guide.objective}</p>
+                                        <ol className="lab-guide-list">
+                                            {guide.tasks.map((task) => (
+                                                <li key={task}>{task}</li>
+                                            ))}
+                                        </ol>
+                                        <p className="lab-guide-hint">{guide.tutor}</p>
                                     </div>
                                 </div>
 
@@ -227,13 +317,34 @@ const LabDetails: React.FC = () => {
 
                                     <div className="info-item">
                                         <h4 className="info-label">Lab Type</h4>
-                                        <p className="info-value">Web application vulnerability lab</p>
+                                        <p className="info-value">Interactive web vulnerability lab</p>
                                     </div>
+
+                                    <div className="info-item">
+                                        <h4 className="info-label">Difficulty</h4>
+                                        <p className="info-value">{guide.difficulty}</p>
+                                    </div>
+
+                                    {apiUrl && (
+                                        <div className="info-item">
+                                            <h4 className="info-label">Lab API</h4>
+                                            <p className="info-value font-mono">
+                                                <a
+                                                    href={apiUrl}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="lab-url-link"
+                                                >
+                                                    {apiUrl}
+                                                </a>
+                                            </p>
+                                        </div>
+                                    )}
                                 </div>
 
                                 <div className="security-notice-box">
                                     <h4 className="notice-title">Security Note</h4>
-                                    <p className="notice-text">This lab is purposefully vulnerable to help you learn cybersecurity practices. Only use it for educational purposes within this platform.</p>
+                                    <p className="notice-text">This target is deliberately vulnerable and isolated. Use only the dummy data inside it, and reset the lab from the in-app guide when you finish.</p>
                                 </div>
                             </div>
                         </div>

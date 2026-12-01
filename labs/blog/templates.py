@@ -1,222 +1,450 @@
-SEARCH_PAGE = """
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Search Results</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>
-        body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background-color: #f4f4f4; }
-        .container { max-width: 800px; margin: 50px auto; background: white; padding: 20px; border-radius: 5px; }
-        h1 { color: #333; }
-        .search-query { color: #4CAF50; }
-        .search-result { border-bottom: 1px solid #eee; padding: 20px 0; }
-        .result-title { color: #333; margin-bottom: 10px; }
-        .result-meta { color: #777; font-size: 0.9em; margin-bottom: 15px; }
-        .result-content { line-height: 1.6; }
-        .back-link { color: #4CAF50; text-decoration: none; }
-        .vulnerability { background-color: #fff0f0; border-left: 4px solid #ff6b6b; padding: 10px; margin: 15px 0; }
-        .vulnerability h3 { color: #d32f2f; margin: 0 0 10px 0; }
-        .vulnerability pre { background-color: #f1f1f1; padding: 10px; border-radius: 3px; overflow-x: auto; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>Search Results for "<span class="search-query">{{ query }}</span>"</h1>
+import ui
 
-        <div class="vulnerability">
-            <h3>Security Vulnerability: Reflected XSS</h3>
-            <p>This search page is vulnerable to reflected XSS attacks. The search query is included directly in the page without encoding.</p>
-            <p>Try entering this in the search box:</p>
-            <pre>&lt;script&gt;alert('Reflected XSS');&lt;/script&gt;</pre>
-            <p>Note: The exact text you search for will appear on this page, making it vulnerable to reflected XSS.</p>
-        </div>
 
-        {% if results %}
-        <h2>Results</h2>
-        {% for result in results %}
-        <div class="search-result">
-            <h3 class="result-title">{{ result['title'] }}</h3>
-            <div class="result-meta">By {{ result['author'] }} on {{ result['created_at'] }}</div>
-            <div class="result-content">{{ result['content'] }}</div>
-            <a href="/post/{{ result['id'] }}">View Post</a>
-        </div>
-        {% endfor %}
-        {% else %}
-        <p>No results found for "{{ query }}".</p>
-        {% endif %}
+GUIDE = {
+    "title": "Break the writing app",
+    "intro": (
+        "The Signal is a small publishing app that trusts the wrong pieces of text. "
+        "You will make the search box reflect HTML, then store HTML in a post and a "
+        "comment so it runs when another reader opens the page."
+    ),
+    "focus": "Reflected XSS + stored XSS",
+    "missions": [
+        {
+            "title": "Find the reflection",
+            "goal": "See where your search text appears in the response.",
+            "steps": [
+                "Search for a normal word such as security.",
+                "Look at the results heading and the search field.",
+                "Use View Source to compare the two places.",
+            ],
+            "observe": "The query is printed back into the page without HTML escaping.",
+        },
+        {
+            "title": "Trigger reflected XSS",
+            "goal": "Make the search result execute a tiny piece of JavaScript.",
+            "payload": "<img src=x onerror=alert('reflected')>",
+            "steps": [
+                "Paste the payload into the search box and submit.",
+                "Watch for the alert and inspect the results heading.",
+            ],
+            "observe": "The browser runs the onerror handler because the query is rendered with |safe.",
+        },
+        {
+            "title": "Store XSS in a post",
+            "goal": "Save HTML that runs when any visitor opens the post list.",
+            "payload": "<img src=x onerror=alert('stored')>",
+            "steps": [
+                "Open Write and create a post using the payload as the body.",
+                "Return to the home page and open the new post.",
+                "Reload the home page as a second reader.",
+            ],
+            "observe": "The payload runs from the database every time the post is rendered.",
+        },
+        {
+            "title": "Store XSS in a comment",
+            "goal": "Repeat the attack through a lower-trust input.",
+            "payload": "<img src=x onerror=alert('comment')>",
+            "steps": [
+                "Open any post and submit the payload as a comment.",
+                "Reload the post page.",
+            ],
+            "observe": "The comment body is also marked safe, so it executes in the post context.",
+        },
+        {
+            "title": "Explain the fix",
+            "goal": "Connect the browser behavior to the server-side rendering choice.",
+            "steps": [
+                "Find the |safe filters in the templates.",
+                "Read the secure pattern in this guide.",
+                "Explain why escaping is usually the default and why sanitizing is needed if HTML is allowed.",
+            ],
+            "observe": "You can describe the difference between output encoding and input validation.",
+        },
+    ],
+    "fix": (
+        "Keep Jinja autoescaping enabled for all user content. If rich text is required, "
+        "sanitize it with a strict allowlist after parsing, and add a Content-Security-Policy "
+        "that blocks inline scripts. Never use |safe on data that a user can control."
+    ),
+    "safety": (
+        "Use only alert() in this lab. The stored content is disposable and the reset button "
+        "restores the seeded posts."
+    ),
+}
 
-        <a href="/" class="back-link">← Back to Blog</a>
-    </div>
-</body>
-</html>
+
+BLOG_CSS = r"""
+.masthead {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+  align-items: end;
+  gap: 32px;
+  margin-bottom: 26px;
+  padding: 12px 0 30px;
+  border-bottom: 1px solid var(--line);
+}
+.masthead h1 {
+  margin: 12px 0 12px;
+  font-size: clamp(2.1rem, 4.8vw, 3.5rem);
+  line-height: 1.04;
+  letter-spacing: -0.05em;
+}
+.masthead .lead { max-width: 58ch; }
+.masthead .searchbar { justify-self: end; }
+.post-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.post-card { overflow: hidden; }
+.post-card-body { padding: 22px; }
+.post-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.post-card h2 {
+  margin-bottom: 9px;
+  font-size: 21px;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+.post-card h2 a { color: var(--ink); }
+.post-card h2 a:hover { color: var(--accent); }
+.post-excerpt {
+  max-height: 132px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.read-more {
+  display: inline-block;
+  margin-top: 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.article {
+  max-width: 780px;
+  margin: 0 auto;
+  overflow: hidden;
+}
+.article-body { padding: 30px; }
+.article h1 {
+  margin: 12px 0 18px;
+  font-size: clamp(1.8rem, 4vw, 2.8rem);
+  line-height: 1.12;
+  letter-spacing: -0.04em;
+}
+.article-content {
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.article-content p { margin-bottom: 14px; }
+.comments { max-width: 780px; margin: 20px auto 0; }
+.comment {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.comment:last-child { border-bottom: 0; }
+.comment-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.comment-meta strong { color: var(--ink); font-size: 12.5px; }
+.comment-body {
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.search-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.search-result {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+.search-result + .search-result { margin-top: 10px; }
+.search-result h2 { margin: 4px 0 5px; font-size: 17px; letter-spacing: -0.02em; }
+.search-result h2 a { color: var(--ink); }
+.search-result p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+@media (max-width: 760px) {
+  .masthead { grid-template-columns: 1fr; align-items: start; }
+  .masthead .searchbar { justify-self: stretch; }
+  .post-grid { grid-template-columns: 1fr; }
+  .article-body { padding: 22px; }
+}
 """
 
-INDEX_PAGE = """
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Blog</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>
-        body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background-color: #f4f4f4; }
-        .container { max-width: 800px; margin: 50px auto; background: white; padding: 20px; border-radius: 5px; }
-        h1 { color: #333; }
-        .post { border-bottom: 1px solid #eee; padding: 20px 0; }
-        .post-title { color: #333; margin-bottom: 10px; }
-        .post-meta { color: #777; font-size: 0.9em; margin-bottom: 15px; }
-        .post-content { line-height: 1.6; }
-        .create-link { background-color: #4CAF50; color: white; padding: 10px 20px; border: none; border-radius: 3px; cursor: pointer; }
-        .create-link:hover { background-color: #45a049; }
-        .vulnerability { background-color: #fff0f0; border-left: 4px solid #ff6b6b; padding: 10px; margin: 15px 0; }
-        .vulnerability h3 { color: #d32f2f; margin: 0 0 10px 0; }
-        .vulnerability pre { background-color: #f1f1f1; padding: 10px; border-radius: 3px; overflow-x: auto; }
-        .search-box { padding: 10px; width: 70%; margin-right: 10px; }
-        .search-button { padding: 10px 20px; background-color: #4CAF50; color: white; border: none; border-radius: 3px; cursor: pointer; }
-        .search-button:hover { background-color: #45a049; }
-        .search-results { margin-top: 20px; }
-        .search-title { font-size: 1.2em; margin-bottom: 10px; }
-        .search-item { margin-bottom: 15px; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>Blog</h1>
 
-        <div class="vulnerability">
-            <h3>Security Vulnerability: Stored XSS</h3>
-            <p>This blog is vulnerable to stored XSS attacks. Try entering:</p>
-            <pre>&lt;script&gt;alert('Stored XSS');&lt;/script&gt;</pre>
-            <p>in the title or content field when creating a new post.</p>
-        </div>
+INDEX_PAGE = ui.page(
+    title="The Signal · Engineering notes",
+    brand="The Signal",
+    tagline="Independent engineering journal",
+    nav=[("Home", "/"), ("Search", "/search"), ("Write", "/create")],
+    active="/",
+    accent="#0f766e",
+    extra_css=BLOG_CSS,
+    guide=GUIDE,
+    body=ui.banner(
+        "The Signal is a guided XSS lab",
+        "Search text and post bodies are rendered as HTML here. Open the lab guide for safe test payloads.",
+    )
+    + r"""
+<div class="masthead">
+  <div>
+    <span class="pill pill-accent">Independent engineering journal</span>
+    <h1>Notes on building software that holds up.</h1>
+    <p class="lead">
+      Practical writing about reliability, security, and the small decisions that make
+      a product easier to trust. All bylines and posts on this site are dummy data.
+    </p>
+  </div>
+  <form class="searchbar" method="get" action="/search">
+    <input class="input" type="text" name="q" placeholder="Search the archive">
+    <button class="btn btn-primary" type="submit">Search</button>
+  </form>
+</div>
 
-        <div class="vulnerability">
-            <h3>Security Vulnerability: Reflected XSS</h3>
-            <p>This blog is vulnerable to reflected XSS attacks. Try entering:</p>
-            <pre>&lt;script&gt;alert('Reflected XSS');&lt;/script&gt;</pre>
-            <p>in the search box below.</p>
-        </div>
-
-        <form action="/search" method="GET" style="margin: 20px 0;">
-            <input type="text" class="search-box" name="q" placeholder="Search blog posts..." value="">
-            <button type="submit" class="search-button">Search</button>
-        </form>
-
-        <a href="/create" class="create-link">Create New Post</a>
-
-        {% for post in posts %}
-        <div class="post">
-            <h2 class="post-title">{{ post['title'] }}</h2>
-            <div class="post-meta">By {{ post['author'] }} on {{ post['created_at'] }}</div>
-            <div class="post-content">{{ post['content']|safe }}</div>
-            <a href="/post/{{ post['id'] }}">Read more</a>
-        </div>
-        {% endfor %}
-
+<div class="post-grid">
+  {% for post in posts %}
+  <article class="post-card card">
+    <div class="post-card-body">
+      <div class="post-meta">
+        <span class="pill">{{ post['author'] }}</span>
+        <span>{{ post['created_at'] }}</span>
+        <span>{{ post['comment_count'] }} comment{% if post['comment_count'] != 1 %}s{% endif %}</span>
+      </div>
+      <h2><a href="/post/{{ post['id'] }}">{{ post['title'] }}</a></h2>
+      <div class="post-excerpt">{{ post['content']|safe }}</div>
+      <a class="read-more" href="/post/{{ post['id'] }}">Read post &rarr;</a>
     </div>
-</body>
-</html>
-"""
+  </article>
+  {% else %}
+  <div class="card empty" style="grid-column:1/-1;">No posts yet. Use Write to create one.</div>
+  {% endfor %}
+</div>
 
-CREATE_POST_PAGE = """
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Create Post</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>
-        body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background-color: #f4f4f4; }
-        .container { max-width: 800px; margin: 50px auto; background: white; padding: 20px; border-radius: 5px; }
-        h1 { color: #333; }
-        input[type=text], textarea { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 3px; }
-        textarea { height: 200px; }
-        button { background-color: #4CAF50; color: white; padding: 10px 15px; border: none; border-radius: 3px; cursor: pointer; }
-        button:hover { background-color: #45a049; }
-        .back-link { color: #4CAF50; text-decoration: none; }
-        .vulnerability { background-color: #fff0f0; border-left: 4px solid #ff6b6b; padding: 10px; margin: 15px 0; }
-        .vulnerability h3 { color: #d32f2f; margin: 0 0 10px 0; }
-        .vulnerability pre { background-color: #f1f1f1; padding: 10px; border-radius: 3px; overflow-x: auto; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1>Create New Post</h1>
-
-        <div class="vulnerability">
-            <h3>Security Vulnerability: Stored XSS</h3>
-            <p>This form is vulnerable to stored XSS attacks. You can insert JavaScript code in the title or content fields:</p>
-            <pre>&lt;script&gt;alert('XSS');&lt;/script&gt;</pre>
-            <p>When another user views this post, the code will execute!</p>
-        </div>
-
-        <form method="POST" action="/create">
-            <input type="text" name="title" placeholder="Title" required>
-            <textarea name="content" placeholder="Content" required></textarea>
-            <input type="text" name="author" placeholder="Author (optional)" value="anonymous">
-            <button type="submit">Create Post</button>
-        </form>
-
-        <a href="/" class="back-link">← Back to Blog</a>
+<div class="section">
+  <div class="section-head">
+    <div>
+      <h2>About this publication</h2>
+      <p>A deliberately small app for practicing XSS with realistic content.</p>
     </div>
-</body>
-</html>
-"""
+    <a class="btn btn-sm" href="/search">Browse archive</a>
+  </div>
+</div>
+""",
+)
 
-POST_PAGE = """
-<!DOCTYPE html>
-<html>
-<head>
-    <title>{{ post['title'] }} - Blog</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>
-        body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background-color: #f4f4f4; }
-        .container { max-width: 800px; margin: 50px auto; background: white; padding: 20px; border-radius: 5px; }
-        h1 { color: #333; }
-        .post-title { color: #333; margin-bottom: 10px; }
-        .post-meta { color: #777; font-size: 0.9em; margin-bottom: 15px; }
-        .post-content { line-height: 1.6; }
-        .comment { border-bottom: 1px solid #eee; padding: 15px 0; }
-        .comment-author { color: #4CAF50; font-weight: bold; }
-        .comment-content { margin-top: 5px; }
-        .comment-form { margin-top: 20px; }
-        input[type=text] { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 3px; }
-        button { background-color: #4CAF50; color: white; padding: 10px 15px; border: none; border-radius: 3px; cursor: pointer; }
-        button:hover { background-color: #45a049; }
-        .back-link { color: #4CAF50; text-decoration: none; }
-        .vulnerability { background-color: #fff0f0; border-left: 4px solid #ff6b6b; padding: 10px; margin: 15px 0; }
-        .vulnerability h3 { color: #d32f2f; margin: 0 0 10px 0; }
-        .vulnerability pre { background-color: #f1f1f1; padding: 10px; border-radius: 3px; overflow-x: auto; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <h1 class="post-title">{{ post['title'] }}</h1>
-        <div class="post-meta">By {{ post['author'] }} on {{ post['created_at'] }}</div>
-        <div class="post-content">{{ post['content']|safe }}</div>
 
-        <div class="vulnerability">
-            <h3>Security Vulnerability: Stored XSS</h3>
-            <p>This post is vulnerable to stored XSS attacks. Try adding a comment with:</p>
-            <pre>&lt;script&gt;alert('XSS in comment');&lt;/script&gt;</pre>
-            <p>When you submit, this JavaScript will be stored and executed when anyone views the post!</p>
-        </div>
+SEARCH_PAGE = ui.page(
+    title="Search · The Signal",
+    brand="The Signal",
+    tagline="Independent engineering journal",
+    nav=[("Home", "/"), ("Search", "/search"), ("Write", "/create")],
+    active="/search",
+    accent="#0f766e",
+    extra_css=BLOG_CSS,
+    guide=GUIDE,
+    body=ui.banner(
+        "The search heading reflects your text",
+        "Try the reflected XSS payload from the guide, then inspect the page source.",
+    )
+    + r"""
+<div class="page-head">
+  <div>
+    <span class="pill pill-accent">Archive search</span>
+    {% if q %}
+    <h1>Results for &ldquo;{{ q|safe }}&rdquo;</h1>
+    {% else %}
+    <h1>Search the archive</h1>
+    {% endif %}
+    <p class="lead">{{ posts|length }} post{% if posts|length != 1 %}s{% endif %} matched your query.</p>
+  </div>
+  <a class="btn" href="/">Back to home</a>
+</div>
 
-        <h2>Comments</h2>
-        {% for comment in comments %}
-        <div class="comment">
-            <div class="comment-author">{{ comment['author'] }}</div>
-            <div class="comment-content">{{ comment['content'] }}</div>
-        </div>
-        {% endfor %}
+<form class="searchbar" method="get" action="/search" style="margin-bottom:20px;">
+  <input class="input" type="text" name="q" value="{{ q }}" placeholder="Search titles, authors, and posts">
+  <button class="btn btn-primary" type="submit">Search</button>
+</form>
 
-        <h3>Add a Comment</h3>
-        <form method="POST" action="/post/{{ post['id'] }}/comment" class="comment-form">
-            <input type="text" name="author" placeholder="Your Name" required>
-            <textarea name="content" placeholder="Your comment" required></textarea>
-            <button type="submit">Add Comment</button>
-        </form>
-
-        <a href="/" class="back-link">← Back to Blog</a>
+<div class="search-results">
+  {% for post in posts %}
+  <article class="search-result">
+    <div class="post-meta">
+      <span class="pill">{{ post['author'] }}</span>
+      <span>{{ post['created_at'] }}</span>
     </div>
-</body>
-</html>
-"""
+    <h2><a href="/post/{{ post['id'] }}">{{ post['title'] }}</a></h2>
+    <p>{{ post['content']|safe }}</p>
+  </article>
+  {% else %}
+  <div class="card empty">No posts matched. Try a shorter search term.</div>
+  {% endfor %}
+</div>
+""",
+)
+
+
+POST_PAGE = ui.page(
+    title="Post · The Signal",
+    brand="The Signal",
+    tagline="Independent engineering journal",
+    nav=[("Home", "/"), ("Search", "/search"), ("Write", "/create")],
+    active="/",
+    accent="#0f766e",
+    extra_css=BLOG_CSS,
+    guide=GUIDE,
+    body=ui.banner(
+        "This post body and its comments accept HTML",
+        "Store a harmless test payload, then reload the page to see how stored XSS behaves.",
+    )
+    + r"""
+<article class="article card">
+  <div class="article-body">
+    <div class="post-meta">
+      <span class="pill">{{ post['author'] }}</span>
+      <span>{{ post['created_at'] }}</span>
+      <span>Post #{{ post['id'] }}</span>
+    </div>
+    <h1>{{ post['title'] }}</h1>
+    <div class="article-content">{{ post['content']|safe }}</div>
+  </div>
+</article>
+
+<section class="comments card">
+  <div class="card-head">
+    <h2>Comments ({{ comments|length }})</h2>
+    <a class="btn btn-sm" href="/">All posts</a>
+  </div>
+  <div class="card-body">
+    {% for comment in comments %}
+    <div class="comment">
+      <div class="comment-meta">
+        <strong>{{ comment['author'] }}</strong>
+        <span>{{ comment['created_at'] }}</span>
+      </div>
+      <div class="comment-body">{{ comment['content']|safe }}</div>
+    </div>
+    {% else %}
+    <p class="muted small">No comments yet. Be the first reader to respond.</p>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card" style="max-width:780px;margin:20px auto 0;">
+  <div class="card-head"><h2>Leave a comment</h2></div>
+  <div class="card-body">
+    <form method="post" action="/post/{{ post['id'] }}/comment">
+      <div class="field">
+        <label for="comment-author">Name</label>
+        <input class="input" id="comment-author" name="author" type="text" placeholder="Anonymous">
+      </div>
+      <div class="field">
+        <label for="comment-content">Comment</label>
+        <textarea class="textarea" id="comment-content" name="content" placeholder="Share a thought..." required></textarea>
+      </div>
+      <button class="btn btn-primary" type="submit">Post comment</button>
+    </form>
+  </div>
+</section>
+""",
+)
+
+
+CREATE_PAGE = ui.page(
+    title="Write · The Signal",
+    brand="The Signal",
+    tagline="Independent engineering journal",
+    nav=[("Home", "/"), ("Search", "/search"), ("Write", "/create")],
+    active="/create",
+    accent="#0f766e",
+    extra_css=BLOG_CSS,
+    guide=GUIDE,
+    body=ui.banner(
+        "Write a post for the archive",
+        "The body is rendered as HTML on the home and post pages. The lab guide shows a harmless stored-XSS test.",
+    )
+    + r"""
+<div class="page-head">
+  <div>
+    <span class="pill pill-accent">New post</span>
+    <h1>Write for The Signal</h1>
+    <p class="lead">A small editor for a small publication. Submissions appear immediately.</p>
+  </div>
+  <a class="btn" href="/">Cancel</a>
+</div>
+
+{% if error %}
+<div class="alert alert-danger" style="margin-bottom:18px;">{{ error }}</div>
+{% endif %}
+
+<section class="card" style="max-width:780px;">
+  <div class="card-body">
+    <form method="post" action="/create">
+      <div class="field">
+        <label for="post-title">Title</label>
+        <input class="input" id="post-title" name="title" type="text" value="{{ title or '' }}" required>
+      </div>
+      <div class="field">
+        <label for="post-author">Author</label>
+        <input class="input" id="post-author" name="author" type="text" value="{{ author or '' }}" placeholder="Anonymous">
+      </div>
+      <div class="field">
+        <label for="post-content">Body</label>
+        <textarea class="textarea" id="post-content" name="content" style="min-height:240px;" required>{{ content or '' }}</textarea>
+        <span class="hint">Plain text and basic HTML are accepted.</span>
+      </div>
+      <button class="btn btn-primary" type="submit">Publish post</button>
+    </form>
+  </div>
+</section>
+""",
+)
+
+
+NOT_FOUND_PAGE = ui.page(
+    title="Not found · The Signal",
+    brand="The Signal",
+    tagline="Independent engineering journal",
+    nav=[("Home", "/"), ("Search", "/search"), ("Write", "/create")],
+    active="/",
+    accent="#0f766e",
+    extra_css=BLOG_CSS,
+    guide=GUIDE,
+    body=r"""
+<div class="card empty" style="max-width:640px;margin:40px auto;">
+  <h1 style="font-size:28px;letter-spacing:-0.03em;margin-bottom:8px;">Post not found</h1>
+  <p class="muted">That post may have been reset. Return to the archive to continue.</p>
+  <p style="margin-top:16px;"><a class="btn btn-primary" href="/">Back to home</a></p>
+</div>
+""",
+)

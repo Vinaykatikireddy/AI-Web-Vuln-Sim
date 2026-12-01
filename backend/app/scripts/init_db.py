@@ -8,25 +8,25 @@ def init_db(db: Session = Depends(get_db)):
         {
             "id": 1,
             "name": "Simple Login",
-            "description": "Vulnerable login application with SQL Injection and weak authentication",
+            "description": "Northstar workspace: practice SQL injection and weak authentication against a realistic sign-in portal with a guided lab tutor.",
             "external_url": "https://login-system-6tla.onrender.com/",
         },
         {
             "id": 2,
             "name": "Blog",
-            "description": "Blog application with Stored and Reflected XSS vulnerabilities",
+            "description": "The Signal: practice reflected and stored XSS in search, posts, and comments with copy-ready test payloads and a reset button.",
             "external_url": "https://xss-blog-site.onrender.com/",
         },
         {
             "id": 3,
             "name": "Ecommerce",
-            "description": "Ecommerce application with IDOR vulnerabilities",
+            "description": "Arc Supply Co.: practice IDOR and missing authorization across order history, checkout, and an unprotected operations console.",
             "external_url": "https://e-commerce-b6wh.onrender.com/",
         },
         {
             "id": 4,
             "name": "File Upload",
-            "description": "File upload service with unsafe file upload vulnerability",
+            "description": "PixVault: practice unsafe file-upload validation with a safe, simulated execution report and an unprotected file console.",
             "external_url": "https://file-upload-mlnv.onrender.com/",
         },
     ]
