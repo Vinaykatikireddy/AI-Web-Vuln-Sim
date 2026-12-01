@@ -82,11 +82,17 @@ const Labs: React.FC = () => {
         <div className="labs-page">
             <div className="labs-container">
                 <div className="labs-content">
-                    <h1 className="page-title">Vulnerable Labs</h1>
-
-                    <p className="page-subtitle">
-                        Select a lab to launch simulated attacks against active external targets.
-                    </p>
+                    <div className="page-header-row">
+                        <div>
+                            <h1 className="page-title">Labs</h1>
+                            <p className="page-subtitle">
+                                Choose an intentionally vulnerable target and start an assessment.
+                            </p>
+                        </div>
+                        <span className="badge badge-neutral">
+                            {labs.length} {labs.length === 1 ? 'target' : 'targets'}
+                        </span>
+                    </div>
 
                     <div className="labs-grid">
                         {labs.map((lab: any) => (

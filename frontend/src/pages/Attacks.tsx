@@ -170,9 +170,9 @@ const Attacks: React.FC = () => {
       <div className="attacks-container">
         <div className="page-header-row">
           <div>
-            <h1 className="page-title">AI Security Analyst — {lab?.name || `Lab ${id}`}</h1>
+            <h1 className="page-title">AI Security Analyst</h1>
             <p className="page-subtitle" style={{ marginBottom: 0 }}>
-              Autonomous LLM-driven reconnaissance, hypothesis testing, and proof-of-concept verification.
+              Autonomous reconnaissance, hypothesis testing, and proof-of-concept verification for {lab?.name || `lab ${id}`}.
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.75rem' }}>
@@ -260,43 +260,35 @@ const Attacks: React.FC = () => {
                 return (
                   <div
                     key={step.id}
-                    style={{
-                      padding: '0.9rem 1rem',
-                      borderRadius: '0.5rem',
-                      border: isFinding
-                        ? '1px solid rgba(239, 68, 68, 0.45)'
-                        : isUser
-                        ? '1px solid rgba(59, 130, 246, 0.45)'
-                        : '1px solid var(--border-color)',
-                      background: isFinding
-                        ? 'rgba(239, 68, 68, 0.08)'
-                        : isUser
-                        ? 'rgba(59, 130, 246, 0.08)'
-                        : 'rgba(255, 255, 255, 0.02)',
-                    }}
+                    className={`trace-step${isFinding ? ' is-finding' : isUser ? ' is-user' : ''}`}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                        Step {step.step_number} · {step.phase} {step.action_name ? `(${step.action_name})` : ''}
+                    <div className="trace-step-meta">
+                      <strong className="trace-step-title">
+                        Step {step.step_number} / {step.phase} {step.action_name ? `(${step.action_name})` : ''}
                       </strong>
-                      {isFinding && step.action_input?.severity && (
-                        <span className="badge badge-danger">{step.action_input.severity}</span>
-                      )}
-                      {step.log_id && (
-                        <span className="badge badge-neutral">Log #{step.log_id}</span>
-                      )}
+                      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                        {isFinding && step.action_input?.severity && (
+                          <span className="badge badge-danger">{step.action_input.severity}</span>
+                        )}
+                        {step.log_id && (
+                          <span className="badge badge-neutral">Log #{step.log_id}</span>
+                        )}
+                      </div>
                     </div>
 
                     {step.thought && (
-                      <p className="info-text" style={{ marginBottom: '0.4rem' }}>{step.thought}</p>
+                      <p className="trace-step-body">{step.thought}</p>
                     )}
 
                     {isFinding && step.action_input && (
-                      <div style={{ fontSize: '0.875rem', marginTop: '0.4rem' }}>
-                        <p><strong>{step.action_input.title}</strong> ({step.action_input.endpoint})</p>
-                        <p style={{ marginTop: '0.25rem' }}>{step.action_input.poc_summary}</p>
+                      <div className="trace-step-body">
+                        <p>
+                          <strong className="trace-finding-title">{step.action_input.title}</strong>{' '}
+                          ({step.action_input.endpoint})
+                        </p>
+                        <p>{step.action_input.poc_summary}</p>
                         {step.action_input.remediation && (
-                          <p style={{ marginTop: '0.25rem', color: '#34d399' }}>
+                          <p className="trace-remediation">
                             <strong>Remediation:</strong> {step.action_input.remediation}
                           </p>
                         )}
@@ -304,7 +296,7 @@ const Attacks: React.FC = () => {
                     )}
 
                     {!isFinding && step.action_name === 'send_request' && step.action_input && (
-                      <pre className="code-block" style={{ marginTop: '0.4rem', fontSize: '0.8rem' }}>
+                      <pre className="code-block" style={{ marginTop: '0.5rem' }}>
                         <code>{`${step.action_input.method} ${step.action_input.path}${step.action_input.params ? ` ? ${JSON.stringify(step.action_input.params)}` : ''}${step.action_input.data ? ` | body=${JSON.stringify(step.action_input.data)}` : ''}`}</code>
                       </pre>
                     )}

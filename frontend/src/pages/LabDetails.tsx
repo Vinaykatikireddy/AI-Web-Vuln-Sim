@@ -215,7 +215,7 @@ const LabDetails: React.FC = () => {
                                                     href={lab.external_url}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
-                                                    style={{ color: '#60a5fa', textDecoration: 'underline', wordBreak: 'break-all' }}
+                                                    className="lab-url-link"
                                                 >
                                                     {lab.external_url}
                                                 </a>

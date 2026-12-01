@@ -1,8 +1,16 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import logoSvg from '../logo.svg';
-import { useState } from 'react'
+import logoSvg from '../logo.svg'
+
+type Theme = 'dark' | 'light'
+
+const getInitialTheme = (): Theme => {
+  if (typeof window === 'undefined') return 'dark'
+  const stored = window.localStorage.getItem('theme')
+  if (stored === 'light' || stored === 'dark') return stored
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+}
 
 const Layout: React.FC = () => {
   const { user, loading, logout } = useAuth()
@@ -16,7 +24,18 @@ const Layout: React.FC = () => {
     { path: '/profile', name: 'Profile' },
   ]
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [theme, setTheme] = useState<Theme>(getInitialTheme)
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    window.localStorage.setItem('theme', theme)
+  }, [theme])
+
+  // Close the mobile menu when the route changes.
+  useEffect(() => {
+    setMobileMenuOpen(false)
+  }, [location.pathname])
 
   return (
     <div className="app-layout">
@@ -32,11 +51,9 @@ const Layout: React.FC = () => {
                 <img
                   className="brand-logo"
                   src={logoSvg}
-                  alt="Attack Simulation Platform"
+                  alt="AttackSim"
                 />
-                <span className="brand-name">
-                  AttackSim
-                </span>
+                <span className="brand-name">AttackSim</span>
               </Link>
             </div>
 
@@ -44,17 +61,18 @@ const Layout: React.FC = () => {
             {user && (
               <nav className="desktop-nav">
                 {navigationItems.map((item) => {
-                  const isActive = location.pathname === item.path;
+                  const isActive = location.pathname === item.path
 
                   return (
                     <Link
                       key={item.path}
                       to={item.path}
+                      aria-current={isActive ? 'page' : undefined}
                       className={`nav-link ${isActive ? 'active' : ''}`}
                     >
                       {item.name}
                     </Link>
-                  );
+                  )
                 })}
               </nav>
             )}
@@ -67,9 +85,9 @@ const Layout: React.FC = () => {
                   onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                   className="mobile-menu-btn"
                   aria-label="Toggle navigation menu"
+                  aria-expanded={mobileMenuOpen}
                 >
                   {mobileMenuOpen ? (
-                    // X icon
                     <svg
                       className="icon-menu"
                       fill="none"
@@ -84,7 +102,6 @@ const Layout: React.FC = () => {
                       />
                     </svg>
                   ) : (
-                    // Hamburger icon
                     <svg
                       className="icon-menu"
                       fill="none"
@@ -105,31 +122,48 @@ const Layout: React.FC = () => {
                 {mobileMenuOpen && (
                   <nav className="mobile-menu-dropdown">
                     {navigationItems.map((item) => {
-                      const isActive = location.pathname === item.path;
+                      const isActive = location.pathname === item.path
 
                       return (
                         <Link
                           key={item.path}
                           to={item.path}
-                          onClick={() => setMobileMenuOpen(false)}
+                          aria-current={isActive ? 'page' : undefined}
                           className={`mobile-nav-link ${isActive ? 'active' : ''}`}
                         >
                           {item.name}
                         </Link>
-                      );
+                      )
                     })}
                   </nav>
                 )}
               </div>
             )}
 
-            {/* Account / Authentication */}
+            {/* Account / theme */}
             <div className="header-auth">
+              <button
+                type="button"
+                className="theme-toggle"
+                onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+                title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              >
+                {theme === 'dark' ? (
+                  <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1.5M12 19.5V21M4.22 4.22l1.06 1.06M18.72 18.72l1.06 1.06M3 12h1.5M19.5 12H21M4.22 19.78l1.06-1.06M18.72 5.28l1.06-1.06" />
+                    <circle cx="12" cy="12" r="4" />
+                  </svg>
+                ) : (
+                  <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M20.5 14.2A8.5 8.5 0 019.8 3.5 7 7 0 0020.5 14.2z" />
+                  </svg>
+                )}
+              </button>
+
               {loading ? (
                 <div className="auth-loading">
-                  <span className="auth-loading-text">
-                    Loading...
-                  </span>
+                  <span className="auth-loading-text">Loading…</span>
                 </div>
               ) : user ? (
                 <div className="user-profile-bar">
@@ -137,7 +171,7 @@ const Layout: React.FC = () => {
                     onClick={() => logout(navigate)}
                     className="btn btn-sm btn-outline btn-logout"
                   >
-                    Logout
+                    Log out
                   </button>
                 </div>
               ) : (
@@ -146,7 +180,7 @@ const Layout: React.FC = () => {
                     to="/login"
                     className="btn btn-sm btn-outline"
                   >
-                    Login
+                    Log in
                   </Link>
 
                   <Link
@@ -170,10 +204,11 @@ const Layout: React.FC = () => {
 
       {/* Footer */}
       <footer className="site-footer">
-        <div className="footer-container">
+        <div className="footer-container footer-inner">
           <p className="footer-text">
-            AI-Powered Web Application Attack Simulation Platform - For Educational Use Only
+            AttackSim — AI-powered web application attack simulation. For educational use only.
           </p>
+          <span className="footer-note">Isolated training environment</span>
         </div>
       </footer>
     </div>

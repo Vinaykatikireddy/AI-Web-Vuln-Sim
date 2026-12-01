@@ -195,7 +195,14 @@ const Profile: React.FC = () => {
         <div className="profile-page">
             <div className="profile-container">
                 <div className="profile-content">
-                    <h1 className="page-title">Profile</h1>
+                    <div className="page-header-row">
+                        <div>
+                            <h1 className="page-title">Profile</h1>
+                            <p className="page-subtitle">
+                                Manage your account details and security settings.
+                            </p>
+                        </div>
+                    </div>
 
                     <div className="profile-sections">
                         <div className="card profile-card">

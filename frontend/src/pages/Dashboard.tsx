@@ -65,7 +65,17 @@ const Dashboard: React.FC = () => {
         <div className="dashboard-page">
             <div className="dashboard-container">
                 <div className="dashboard-content">
-                    <h1 className="page-title">Welcome back, {dashboardData.username}!</h1>
+                    <div className="page-header-row">
+                        <div>
+                            <h1 className="page-title">Dashboard</h1>
+                            <p className="page-subtitle">
+                                Welcome back, {dashboardData.username}. Here is where your recent work stands.
+                            </p>
+                        </div>
+                        <Link to="/labs" className="btn btn-primary btn-sm">
+                            Run a scan
+                        </Link>
+                    </div>
 
                     {/* Metrics Cards */}
                     <div className="stats-grid">

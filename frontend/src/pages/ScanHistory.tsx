@@ -58,7 +58,12 @@ const ScanHistory: React.FC = () => {
     <div className="scan-history-page">
       <div className="scan-history-container">
         <div className="page-header-row">
-          <h1 className="page-title">Scan History</h1>
+          <div>
+            <h1 className="page-title">Scan History</h1>
+            <p className="page-subtitle">
+              Every assessment you have run, newest first.
+            </p>
+          </div>
           <button
             onClick={() => navigate('/dashboard')}
             className="btn btn-outline btn-sm"
