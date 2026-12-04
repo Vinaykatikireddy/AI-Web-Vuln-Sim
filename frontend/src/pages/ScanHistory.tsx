@@ -93,6 +93,7 @@ const ScanHistory: React.FC = () => {
                         <span className={`badge ${
                           scan.status === 'completed' || scan.status === 'generated' ? 'badge-success' :
                           scan.status === 'pending' ? 'badge-warning' :
+                          scan.status === 'stopped' ? 'badge-neutral' :
                           'badge-danger'}`}
                         >
                           {scan.status}

@@ -161,7 +161,7 @@ const Dashboard: React.FC = () => {
                                                     </div>
                                                 </div>
                                                 <div className="activity-actions">
-                                                    <span className={`badge ${scan.status === 'generated' || scan.status === 'completed' ? 'badge-success' : scan.status === 'pending' ? 'badge-warning' : 'badge-danger'}`}>
+                                                    <span className={`badge ${scan.status === 'generated' || scan.status === 'completed' ? 'badge-success' : scan.status === 'pending' ? 'badge-warning' : scan.status === 'stopped' ? 'badge-neutral' : 'badge-danger'}`}>
                                                         {scan.status}
                                                     </span>
                                                     <Link

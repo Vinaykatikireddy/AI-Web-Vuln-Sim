@@ -1,4 +1,5 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from database import get_db
 from models import base
@@ -7,6 +8,7 @@ from services.attack_engine import AttackEngine
 from services.ai_agent import AIAgentRunner
 from core import security
 from typing import Dict, Any
+from datetime import datetime, timezone
 import json
 import logging
 
@@ -140,13 +142,21 @@ def get_attack_results(
     }
 
 
-def _serialize_scan_steps(db: Session, scan: base.Scan) -> scan_schemas.ScanStepsOut:
-    steps = (
-        db.query(base.AgentStep)
+def _serialize_scan_steps(
+    db: Session, scan: base.Scan, since_step: int = 0
+) -> scan_schemas.ScanStepsOut:
+    query = db.query(base.AgentStep).filter(base.AgentStep.scan_id == scan.id)
+    if since_step > 0:
+        query = query.filter(base.AgentStep.step_number > since_step)
+    steps = query.order_by(base.AgentStep.step_number.asc()).all()
+
+    latest_step_number = (
+        db.query(func.max(base.AgentStep.step_number))
         .filter(base.AgentStep.scan_id == scan.id)
-        .order_by(base.AgentStep.step_number.asc())
-        .all()
+        .scalar()
+        or 0
     )
+
     serialized_steps = []
     for step in steps:
         parsed_input = None
@@ -179,6 +189,7 @@ def _serialize_scan_steps(db: Session, scan: base.Scan) -> scan_schemas.ScanStep
         status=scan.status,
         steps=serialized_steps,
         report_id=report.id if report else None,
+        latest_step_number=latest_step_number,
     )
 
 
@@ -233,6 +244,9 @@ def run_ai_autonomous_scan(
     db.commit()
     db.refresh(scan)
 
+    # Register the stop signal before queueing the worker so an immediate
+    # "Stop testing" click is never lost.
+    ai_agent_runner.prepare_scan(scan.id)
     background_tasks.add_task(ai_agent_runner.run_autonomous_scan_sync, scan.id, scan_data.focus)
     return scan
 
@@ -240,15 +254,113 @@ def run_ai_autonomous_scan(
 @router.get("/scans/{scan_id}/steps", response_model=scan_schemas.ScanStepsOut)
 def get_scan_steps(
     scan_id: int,
+    response: Response,
+    since_step: int = 0,
     current_user: base.User = Depends(security.get_current_active_user),
     db: Session = Depends(get_db),
 ):
+    response.headers["Cache-Control"] = "no-store"
     scan = db.query(base.Scan).filter(base.Scan.id == scan_id).first()
     if not scan:
         raise HTTPException(status_code=404, detail="Scan not found")
     if scan.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorized to view this scan")
-    return _serialize_scan_steps(db, scan)
+    return _serialize_scan_steps(db, scan, since_step=max(since_step, 0))
+
+
+@router.get("/scans/{scan_id}/status", response_model=scan_schemas.ScanStatusOut)
+def get_scan_status(
+    scan_id: int,
+    response: Response,
+    current_user: base.User = Depends(security.get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Cheap polling endpoint: returns only scan state, never the full trace."""
+    response.headers["Cache-Control"] = "no-store"
+    scan = db.query(base.Scan).filter(base.Scan.id == scan_id).first()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    if scan.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view this scan")
+
+    latest_step_number = (
+        db.query(func.max(base.AgentStep.step_number))
+        .filter(base.AgentStep.scan_id == scan.id)
+        .scalar()
+        or 0
+    )
+    findings_count = (
+        db.query(func.count(base.AgentStep.id))
+        .filter(
+            base.AgentStep.scan_id == scan.id,
+            base.AgentStep.role == "finding",
+        )
+        .scalar()
+        or 0
+    )
+    report = db.query(base.Report).filter(base.Report.scan_id == scan.id).first()
+
+    return scan_schemas.ScanStatusOut(
+        scan_id=scan.id,
+        status=scan.status,
+        latest_step_number=latest_step_number,
+        findings_count=findings_count,
+        report_id=report.id if report else None,
+    )
+
+
+@router.post("/scans/{scan_id}/stop", response_model=Dict[str, Any])
+async def stop_scan(
+    scan_id: int,
+    current_user: base.User = Depends(security.get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Ask the autonomous agent to stop immediately and generate its report."""
+    scan = db.query(base.Scan).filter(base.Scan.id == scan_id).first()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    if scan.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to stop this scan")
+
+    terminal_statuses = {"completed", "failed", "stopped"}
+    if scan.status in terminal_statuses:
+        report = db.query(base.Report).filter(base.Report.scan_id == scan.id).first()
+        return {
+            "scan_id": scan.id,
+            "status": scan.status,
+            "report_id": report.id if report else None,
+            "message": "Scan is not running.",
+        }
+
+    active = ai_agent_runner.request_stop(scan.id)
+    if not active:
+        # No worker is registered (for example after a server restart).
+        # Finalize the scan and build the report right away.
+        scan.status = "stopped"
+        scan.completed_at = datetime.now(timezone.utc)
+        db.commit()
+        report_id = None
+        try:
+            report = await ai_agent_runner.generate_structured_report(db, scan)
+            report_id = report.id
+        except Exception:
+            logger.exception(f"Failed to generate report for stopped scan {scan_id}")
+        return {
+            "scan_id": scan.id,
+            "status": scan.status,
+            "report_id": report_id,
+            "message": "Scan stopped and report generated.",
+        }
+
+    return {
+        "scan_id": scan.id,
+        "status": "stopping",
+        "report_id": None,
+        "message": (
+            "Stop requested. The AI will finish the current step, stop testing, "
+            "and generate the report."
+        ),
+    }
 
 
 @router.post("/scans/{scan_id}/interact", response_model=scan_schemas.ScanStepsOut)

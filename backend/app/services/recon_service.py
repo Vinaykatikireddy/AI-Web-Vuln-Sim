@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urljoin, urlparse, parse_qs
 
 import requests
@@ -35,7 +35,12 @@ class ReconService:
             and target_parsed.netloc == base_parsed.netloc
         )
 
-    def map_surface(self, base_url: str, max_pages: int = 8) -> Dict[str, Any]:
+    def map_surface(
+        self,
+        base_url: str,
+        max_pages: int = 8,
+        should_stop: Optional[Callable[[], bool]] = None,
+    ) -> Dict[str, Any]:
         """Crawl same-origin pages of a lab and extract forms, inputs, and query parameters."""
         visited: set[str] = set()
         queue: List[str] = [base_url]
@@ -43,6 +48,8 @@ class ReconService:
         forms: List[Dict[str, Any]] = []
 
         while queue and len(visited) < max_pages:
+            if should_stop and should_stop():
+                break
             current_url = queue.pop(0)
             if current_url in visited or not self.is_same_origin(base_url, current_url):
                 continue

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -13,6 +14,17 @@ from services.ai_service import ai_manager, ChatCompletionsAnalyzer
 from services.recon_service import ReconService
 
 logger = logging.getLogger(__name__)
+
+
+class ScanStopped(Exception):
+    """Raised when the user asks a running scan to finish early."""
+
+
+# In-process stop signals for scans that are currently being executed.
+# The autonomous runner runs in a background thread, so a threading.Event is
+# used to let the request handler ask the worker to finish early.
+_stop_events: Dict[int, threading.Event] = {}
+_stop_lock = threading.Lock()
 
 AGENT_SYSTEM_PROMPT = """You are an autonomous AI web application security analyst operating inside an authorized, isolated educational vulnerability lab.
 Your goal is to inspect the target lab's discovered surface, test hypotheses methodically using scoped HTTP requests, and record verified findings with concrete proof-of-concept evidence.
@@ -62,13 +74,50 @@ class AIAgentRunner:
     def __init__(self):
         self.recon = ReconService()
 
+    def prepare_scan(self, scan_id: int) -> None:
+        """Register a stop signal for a scan before its worker starts."""
+        with _stop_lock:
+            _stop_events.setdefault(scan_id, threading.Event())
+
+    def request_stop(self, scan_id: int) -> bool:
+        """Ask a running scan to finish. Returns True when a worker is registered."""
+        with _stop_lock:
+            event = _stop_events.get(scan_id)
+            if event is None:
+                return False
+            event.set()
+            return True
+
+    def _stop_requested(self, scan_id: int) -> bool:
+        with _stop_lock:
+            event = _stop_events.get(scan_id)
+            return bool(event and event.is_set())
+
+    def _clear_stop(self, scan_id: int) -> None:
+        with _stop_lock:
+            _stop_events.pop(scan_id, None)
+
+    def _add_stopped_step(self, db: Session, scan_id: int) -> None:
+        self._add_step(
+            db,
+            scan_id,
+            role="assistant",
+            phase="complete",
+            thought="Stop requested. Ending the assessment immediately.",
+            action_name="finish",
+            observation=(
+                "Analysis stopped by user request. A report is being generated "
+                "from the findings collected so far."
+            ),
+        )
+
     def _get_analyzer(self) -> Optional[ChatCompletionsAnalyzer]:
         for analyzer in ai_manager.analyzers.values():
             if isinstance(analyzer, ChatCompletionsAnalyzer):
                 return analyzer
         return None
 
-    async def _call_llm_json(
+    async def _request_llm_json(
         self,
         analyzer: ChatCompletionsAnalyzer,
         messages: List[Dict[str, str]],
@@ -98,6 +147,33 @@ class AIAgentRunner:
                 if parsed is None:
                     raise RuntimeError("LLM returned non-JSON content")
                 return parsed
+
+    async def _call_llm_json(
+        self,
+        analyzer: ChatCompletionsAnalyzer,
+        messages: List[Dict[str, str]],
+        scan_id: int,
+        max_tokens: int = 1200,
+    ) -> Dict[str, Any]:
+        """Run the LLM request while remaining responsive to stop requests."""
+        task = asyncio.create_task(
+            self._request_llm_json(analyzer, messages, max_tokens)
+        )
+        try:
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=0.5)
+                if task in done:
+                    return task.result()
+                if self._stop_requested(scan_id):
+                    task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        pass
+                    raise ScanStopped()
+        finally:
+            if not task.done():
+                task.cancel()
 
     def _next_step_number(self, db: Session, scan_id: int) -> int:
         last = (
@@ -174,6 +250,10 @@ class AIAgentRunner:
             return
 
         for _ in range(max_steps):
+            if self._stop_requested(scan.id):
+                self._add_stopped_step(db, scan.id)
+                return
+
             history_text = self._build_history_context(db, scan.id)
             user_prompt = (
                 f"Target Lab: {lab.name}\n"
@@ -190,7 +270,11 @@ class AIAgentRunner:
                         {"role": "system", "content": AGENT_SYSTEM_PROMPT},
                         {"role": "user", "content": user_prompt},
                     ],
+                    scan.id,
                 )
+            except ScanStopped:
+                self._add_stopped_step(db, scan.id)
+                return
             except Exception as exc:
                 self._add_step(
                     db,
@@ -205,6 +289,10 @@ class AIAgentRunner:
 
             action = decision.get("action", "finish")
             thought = decision.get("thought", "")
+
+            if self._stop_requested(scan.id):
+                self._add_stopped_step(db, scan.id)
+                return
 
             if action == "send_request":
                 method = decision.get("method", "GET")
@@ -281,7 +369,9 @@ class AIAgentRunner:
     def run_autonomous_scan_sync(self, scan_id: int, focus: Optional[str] = None) -> None:
         """Background entrypoint to run recon + autonomous LLM analysis for a scan."""
         db = SessionLocal()
+        scan = None
         try:
+            self.prepare_scan(scan_id)
             scan = db.query(base.Scan).filter(base.Scan.id == scan_id).first()
             if not scan:
                 return
@@ -295,21 +385,43 @@ class AIAgentRunner:
             scan.started_at = datetime.now(timezone.utc)
             db.commit()
 
-            surface = self.recon.map_surface(lab.external_url)
-            self._add_step(
-                db,
-                scan.id,
-                role="tool",
-                phase="recon",
-                thought=f"Mapped target attack surface for {lab.name} ({lab.external_url}).",
-                action_name="map_surface",
-                action_input={"base_url": lab.external_url},
-                observation=json.dumps(surface),
-            )
+            stopped = self._stop_requested(scan.id)
+            if stopped:
+                self._add_stopped_step(db, scan.id)
+            else:
+                surface = self.recon.map_surface(
+                    lab.external_url,
+                    should_stop=lambda: self._stop_requested(scan.id),
+                )
+                self._add_step(
+                    db,
+                    scan.id,
+                    role="tool",
+                    phase="recon",
+                    thought=f"Mapped target attack surface for {lab.name} ({lab.external_url}).",
+                    action_name="map_surface",
+                    action_input={"base_url": lab.external_url},
+                    observation=json.dumps(surface),
+                )
 
-            asyncio.run(self._run_steps_loop(db, scan, lab, focus, max_steps=10))
+                if self._stop_requested(scan.id):
+                    self._add_stopped_step(db, scan.id)
+                else:
+                    asyncio.run(self._run_steps_loop(db, scan, lab, focus, max_steps=10))
 
-            scan.status = "completed"
+                stopped = self._stop_requested(scan.id)
+
+            # Build the report before flipping the scan to a terminal state so
+            # the UI never sees "stopped" without its report.
+            if stopped:
+                try:
+                    asyncio.run(self.generate_structured_report(db, scan))
+                except Exception:
+                    logger.exception(
+                        f"Failed to generate report for stopped scan {scan_id}"
+                    )
+
+            scan.status = "stopped" if stopped else "completed"
             scan.completed_at = datetime.now(timezone.utc)
             db.commit()
         except Exception as exc:
@@ -319,6 +431,7 @@ class AIAgentRunner:
                 scan.status = "failed"
                 db.commit()
         finally:
+            self._clear_stop(scan_id)
             db.close()
 
     async def interact(self, db: Session, scan: base.Scan, message: str) -> None:

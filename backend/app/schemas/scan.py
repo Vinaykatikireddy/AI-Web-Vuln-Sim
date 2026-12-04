@@ -54,3 +54,12 @@ class ScanStepsOut(BaseModel):
     status: str
     steps: List[AgentStepOut]
     report_id: Optional[int] = None
+    latest_step_number: int = 0
+
+
+class ScanStatusOut(BaseModel):
+    scan_id: int
+    status: str
+    latest_step_number: int = 0
+    findings_count: int = 0
+    report_id: Optional[int] = None

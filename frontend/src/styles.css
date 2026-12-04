@@ -1944,6 +1944,32 @@ html[data-theme="light"] .lab-complete-toggle.is-completed .lab-complete-box {
   color: var(--color-success);
 }
 
+.trace-step-time {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-output {
+  margin-top: 0.6rem;
+}
+
+.trace-output-label {
+  display: block;
+  margin-bottom: 0.3rem;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.trace-code {
+  margin: 0;
+  max-height: 22rem;
+  overflow-y: auto;
+}
+
 /* ==========================================================================
    Authentication
    ========================================================================== */

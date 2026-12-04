@@ -12,6 +12,8 @@ const Report: React.FC = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [downloadType, setDownloadType] = useState<'html' | 'markdown' | 'pdf'>('html')
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
 
   useEffect(() => {
     const fetchReportData = async () => {
@@ -40,23 +42,49 @@ const Report: React.FC = () => {
   }, [id])
 
   const downloadReport = async () => {
+    setDownloading(true)
+    setDownloadError('')
     try {
-      const response = await axios.get(`${API_BASE_URL}/reports/${id}?format=${downloadType}`, {
+      const response = await axios.get(`${API_BASE_URL}/reports/${id}/download`, {
+        params: { format: downloadType },
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('auth')}`
         },
         responseType: 'blob'
       })
 
-      const url = window.URL.createObjectURL(new Blob([response.data]))
+      const contentType = String(response.headers['content-type'] || '')
+      if (contentType.includes('application/json')) {
+        const text = await response.data.text()
+        let message = 'Failed to download report.'
+        try {
+          message = JSON.parse(text)?.detail || message
+        } catch {
+          // Keep the generic message when the body is not JSON.
+        }
+        throw new Error(message)
+      }
+
+      const extension = downloadType === 'markdown' ? 'md' : downloadType
+      const disposition = String(response.headers['content-disposition'] || '')
+      const filenameMatch = disposition.match(/filename="?([^";]+)"?/i)
+      const filename = filenameMatch?.[1] || `report-${id}.${extension}`
+
+      const blob = new Blob([response.data], {
+        type: contentType || 'application/octet-stream'
+      })
+      const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.setAttribute('download', `report-${id}.${downloadType}`)
+      link.setAttribute('download', filename)
       document.body.appendChild(link)
       link.click()
-      link.parentNode!.removeChild(link)
+      link.parentNode?.removeChild(link)
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000)
     } catch (err: any) {
-      setError(errorHandler(err));
+      setDownloadError(err?.response ? errorHandler(err) : (err?.message || errorHandler(err)))
+    } finally {
+      setDownloading(false)
     }
   }
 
@@ -181,7 +209,15 @@ const Report: React.FC = () => {
 
           <div className="doc-section recommendations-section">
             <h2 className="doc-section-title">AI Recommendations</h2>
-            <p className="doc-paragraph">{content.ai_recommendations}</p>
+            {Array.isArray(content.ai_recommendations) ? (
+              <ul className="recommendations-list">
+                {content.ai_recommendations.map((rec: string, index: number) => (
+                  <li key={index}>{rec}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="doc-paragraph">{content.ai_recommendations}</p>
+            )}
 
             {content.ongoing_recommendations && (
               <div className="ongoing-recommendations" style={{ marginTop: '0.75rem' }}>
@@ -265,10 +301,16 @@ const Report: React.FC = () => {
                   </select>
                   <button
                     onClick={downloadReport}
+                    disabled={downloading}
                     className="btn btn-sm btn-primary"
                   >
-                    Download
+                    {downloading ? 'Downloading...' : 'Download'}
                   </button>
+                  {downloadError && (
+                    <span style={{ color: 'var(--color-danger)', fontSize: '0.8rem' }}>
+                      {downloadError}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
